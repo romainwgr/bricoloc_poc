@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogue-db
+  namespace: bricoloc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: catalogue-db
+  template:
+    metadata:
+      labels:
+        app: catalogue-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+           - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: catalogue_db
+            - name: POSTGRES_USER
+              value: bricoloc
+            - name: POSTGRES_PASSWORD
+              value: bricoloc123
+
