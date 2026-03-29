@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: location-db
+  namespace: bricoloc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: location-db
+  template:
+    metadata:
+      labels:
+        app: location-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: location_db
+            - name: POSTGRES_USER
+              value: bricoloc
+            - name: POSTGRES_PASSWORD
+              value: bricoloc123
+
+
