@@ -1,5 +1,6 @@
 const express = require('express')
 const { Pool } = require('pg')
+const amqp = require('amqplib')
 
 const app = express()
 app.use(express.json())
@@ -12,6 +13,25 @@ const pool = new Pool({
   password: 'bricoloc123'
 })
 
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+const RABBITMQ_URL = process.env.RABBITMQ_URL || 'amqp://localhost:5672'
+let channel
+
+async function initRabbitMQ() {
+  let retries = 10
+  while (retries > 0) {
+    try {
+      const connection = await amqp.connect(RABBITMQ_URL)
+      channel = await connection.createChannel()
+      await channel.assertExchange('bricoloc.exchange', 'topic', { durable: false })
+      break
+    } catch (error) {
+      retries--
+      await wait(3000)
+    }
+  }
+}
+
 async function initDB() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS reservations (
@@ -23,7 +43,6 @@ async function initDB() {
       status VARCHAR(50) DEFAULT 'CONFIRMED'
     )
   `)
-  console.log('Table reservations prete')
 }
 
 app.get('/', (req, res) => {
@@ -36,12 +55,17 @@ app.get('/api/reservations', async (req, res) => {
 })
 
 app.post('/api/reservations', async (req, res) => {
-  const { client_name, tool_id, date_start, date_end } = req.body
+  const { client_name, tool_id, date_start, date_end, quantite } = req.body
   const { rows } = await pool.query(
     'INSERT INTO reservations (client_name, tool_id, date_start, date_end) VALUES ($1,$2,$3,$4) RETURNING *',
     [client_name, tool_id, date_start, date_end]
   )
-  console.log('Reservation creee : ' + rows[0].id)
+  
+  if (channel) {
+    const event = { tool_id: tool_id, quantite: quantite || 1 }
+    channel.publish('bricoloc.exchange', 'reservation.created', Buffer.from(JSON.stringify(event)))
+  }
+
   res.status(201).json(rows[0])
 })
 
@@ -53,6 +77,5 @@ const PORT = process.env.PORT || 8082
 app.listen(PORT, async () => {
   console.log('Location Service on port ' + PORT)
   await initDB()
+  await initRabbitMQ()
 })
-
-

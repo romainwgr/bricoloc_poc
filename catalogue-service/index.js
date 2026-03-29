@@ -1,5 +1,6 @@
 const express = require('express')
 const { Pool } = require('pg')
+const amqp = require('amqplib')
 
 const app = express()
 app.use(express.json())
@@ -11,6 +12,35 @@ const pool = new Pool({
   user: 'bricoloc',
   password: 'bricoloc123'
 })
+
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+const RABBITMQ_URL = process.env.RABBITMQ_URL || 'amqp://localhost:5672'
+
+async function initRabbitMQ() {
+  let retries = 10
+  while (retries > 0) {
+    try {
+      const connection = await amqp.connect(RABBITMQ_URL)
+      const channel = await connection.createChannel()
+      
+      await channel.assertExchange('bricoloc.exchange', 'topic', { durable: false })
+      const q = await channel.assertQueue('reservation_queue', { durable: false })
+      await channel.bindQueue(q.queue, 'bricoloc.exchange', 'reservation.created')
+
+      channel.consume(q.queue, async (msg) => {
+        if (msg !== null) {
+          const event = JSON.parse(msg.content.toString())
+          await pool.query('UPDATE tools SET stock = stock - $1 WHERE id = $2 AND stock >= $1', [event.quantite, event.tool_id])
+          channel.ack(msg)
+        }
+      })
+      break
+    } catch (error) {
+      retries--
+      await wait(3000)
+    }
+  }
+}
 
 async function initDB() {
   await pool.query(`
@@ -64,6 +94,5 @@ const PORT = process.env.PORT || 8081
 app.listen(PORT, async () => {
   console.log('Catalogue Service on port ' + PORT)
   await initDB()
+  await initRabbitMQ()
 })
-
-
