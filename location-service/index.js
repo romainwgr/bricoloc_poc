@@ -5,6 +5,22 @@ const amqp = require('amqplib')
 const app = express()
 app.use(express.json())
 
+const promClient = require('prom-client')
+
+promClient.collectDefaultMetrics()
+
+const httpRequests = new promClient.Counter({
+  name: 'http_requests_total',
+  help: 'Total HTTP requests',
+  labelNames: ['method', 'route', 'status']
+})
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    httpRequests.inc({ method: req.method, route: req.path, status: res.statusCode })
+  })
+  next()
+})
+
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: 5432,
@@ -69,6 +85,11 @@ app.post('/api/reservations', async (req, res) => {
   res.status(201).json(rows[0])
 })
 
+
+app.get('/metrics', async (req, res) => {
+  res.set('Content-Type', promClient.register.contentType)
+  res.end(await promClient.register.metrics())
+})
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK' })
 })

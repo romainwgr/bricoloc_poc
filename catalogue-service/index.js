@@ -5,6 +5,21 @@ const amqp = require('amqplib')
 const app = express()
 app.use(express.json())
 
+const promClient = require('prom-client')
+promClient.collectDefaultMetrics()
+
+const httpRequests = new promClient.Counter({
+  name: 'http_requests_total',
+  help: 'Total HTTP requests',
+  labelNames: ['method', 'route', 'status']
+})
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    httpRequests.inc({ method: req.method, route: req.path, status: res.statusCode })
+  })
+  next()
+})
+
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: 5432,
@@ -84,6 +99,11 @@ app.get('/api/tools/:id', async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM tools WHERE id = $1', [req.params.id])
   if (rows.length === 0) return res.status(404).json({ error: 'Tool not found' })
   res.json(rows[0])
+})
+
+app.get('/metrics', async (req, res) => {
+  res.set('Content-Type', promClient.register.contentType)
+  res.end(await promClient.register.metrics())
 })
 
 app.get('/api/health', (req, res) => {
